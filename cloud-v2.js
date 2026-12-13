@@ -90,7 +90,7 @@ async function boot(){const {data:{user:u},error}=await sb.auth.getUser();if(err
 
 async function fetchWorkspaceRows(name,order){
  const table=name==='cashouts'?'cashouts_visible':['games','providers','loads','load_correction_audit','cashout_audit'].includes(name)?name+'_role_view':name;
- const full=['players','loads','cashouts','expenses'].includes(name);
+ const full=['players','loads','cashouts','expenses','load_correction_requests'].includes(name);
  if(!full)return sb.from(table).select('*').eq('workspace_id',workspace.id).order(order,{ascending:false}).limit(1000);
  let records=[],start=0;
  while(true){
