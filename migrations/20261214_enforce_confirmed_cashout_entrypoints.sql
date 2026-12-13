@@ -1,0 +1,1 @@
+revoke execute on function public.record_cashout_ticket(uuid,uuid,uuid,numeric,numeric,text,uuid,text),public.record_page_cashout_ticket(uuid,uuid,uuid,uuid,numeric,numeric,text,uuid,text) from public,anon,authenticated;
