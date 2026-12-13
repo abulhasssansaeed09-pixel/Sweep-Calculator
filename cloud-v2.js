@@ -13,7 +13,7 @@ const manager=()=>['owner','manager'].includes(role);
 const owner=()=>role==='owner';
 const ownerTabs=['reloads','reports','expenses','settings','team'];
 const managerTabs=['backend','payments'];
-const canOpenTab=id=>(!ownerTabs.includes(id)||owner())&&(!managerTabs.includes(id)||manager());
+const canOpenTab=id=>(id!=='my-tickets'||role==='worker')&&(!ownerTabs.includes(id)||owner())&&(!managerTabs.includes(id)||manager());
 const playerName=id=>players.find(x=>x.id===id)?.name||'Unknown';
 const gameName=id=>games.find(x=>x.id===id)?.name||'Unknown';
 const companyKey=name=>String(name||'').trim().toLowerCase();
@@ -119,12 +119,12 @@ if(manager()){const calls=await Promise.all([sb.rpc('workspace_loader_performanc
 if(owner()){const calls=await Promise.all([sb.rpc('workspace_report_summary_v2',{p_workspace:workspace.id,p_bucket:'day'}),sb.rpc('workspace_report_summary_v2',{p_workspace:workspace.id,p_bucket:'week'}),sb.rpc('workspace_report_summary_v2',{p_workspace:workspace.id,p_bucket:'month'}),sb.rpc('workspace_extra_bonus_overview',{p_workspace:workspace.id})]);const failure=calls.find(x=>x.error);if(failure){return refreshError('Reporting error',failure.error.message,automatic)}reportSummaries={day:calls[0].data||[],week:calls[1].data||[],month:calls[2].data||[]};const bonusRow=(calls[3].data||[])[0]||{};extraBonusOverview={points:Number(bonusRow.total_extra_bonus_points||0),cost:Number(bonusRow.total_extra_bonus_cost||0)}}
 if(role==='owner'){const gp=await sb.rpc('workspace_game_portfolio',{p_workspace:workspace.id});if(gp.error){return refreshError('Game portfolio error',gp.error.message,automatic)}gamePortfolioStats=gp.data||[]}else{gamePortfolioStats=[];selectedGameId=null}
 if(workspace?.id!==refreshWorkspace)return;if(automatic&&hasUnsavedForm()){queuedRefresh=true;message('Live update available. Finish or discard your draft, then refresh.');return}queuedRefresh=false;render()}
-const navigation=[['overview','Overview'],['players','Player Wallet'],['load','New Load'],['cashout','Cash Outs'],['backend','Backend Closing'],['payments','Payment Closing'],['reloads','Backend Reloads'],['reports','Reports'],['expenses','Other Expenses'],['settings','Settings'],['team','Team']];
+const navigation=[['overview','Overview'],['players','Player Wallet'],['load','New Load'],['cashout','Cash Outs'],['my-tickets','My Ticket History'],['backend','Backend Closing'],['payments','Payment Closing'],['reloads','Backend Reloads'],['reports','Reports'],['expenses','Other Expenses'],['settings','Settings'],['team','Team']];
 function render(){if(!canOpenTab(tab))tab='overview';
 const visible=navigation.filter(([id])=>canOpenTab(id));
 const nav='<nav class="cloud-nav">'+visible.map(([id,label])=>'<button type="button" data-tab="'+id+'" class="'+(tab===id?'active':'')+'">'+label+'</button>').join('')+'</nav>';
-const pages={overview:overviewPage,players:playersPage,load:loadPage,cashout:cashoutPage,backend:backendPage,payments:paymentsPage,reloads:reloadsPage,reports:reportsPage,expenses:expensesPage,settings:settingsPage,team:teamPage};
-root.innerHTML='<div class="row"><div><b>'+esc(workspace.name)+'</b> <span class="pill">'+esc(role)+'</span></div><div class="actions"><button data-action="refresh" class="ghost">Refresh</button><button data-action="signout" class="ghost">Sign out</button></div></div>'+nav+'<div class="cloud-content">'+pages[tab]()+(owner()&&['backend','payments'].includes(tab)?expensePeriodPanel():'')+'</div><p class="muted" id="message" style="margin:16px 0">Cloud data · '+(manager()?'Owner/Manager view':'Worker view')+' · Test transactions only</p>';decorateLogoSelects()}
+const pages={overview:overviewPage,players:playersPage,load:loadPage,cashout:cashoutPage,'my-tickets':myTicketHistoryPage,backend:backendPage,payments:paymentsPage,reloads:reloadsPage,reports:reportsPage,expenses:expensesPage,settings:settingsPage,team:teamPage};
+root.innerHTML='<div class="row"><div><b>'+esc(workspace.name)+'</b> <span class="pill">'+esc(role)+'</span></div><div class="actions"><button data-action="refresh" class="ghost">Refresh</button><button data-action="signout" class="ghost">Sign out</button></div></div>'+nav+'<div class="cloud-content">'+pages[tab]()+(owner()&&['backend','payments'].includes(tab)?expensePeriodPanel():'')+'</div><p class="muted" id="message" style="margin:16px 0">Cloud data · '+(manager()?'Owner/Manager view':'Worker view')+' · Test transactions only</p>';decorateLogoSelects();updateCorrectionCountdowns()}
 function metric(t,v){return '<div class="card"><div class="metric-label">'+t+'</div><div class="metric-value">'+v+'</div></div>'}
 
 function feeBar(label,value,total){return '<div style="margin:8px 0"><div class="row"><span>'+esc(label)+'</span><b>'+money(value)+'</b></div><div style="height:8px;background:#64748b33;border-radius:8px;overflow:hidden"><div style="height:100%;background:#38bdf8;width:'+Math.min(100,total>0?value/total*100:0)+'%"></div></div></div>'}
@@ -182,7 +182,7 @@ function backendTickerTable(){
  x.estimated_available===null?'—':fmt(x.estimated_available),date(x.last_closing_at),x.needs_review?'Review required':'—']));
 }
 
-function loadTable(rows){return tbl(['Date','Type','Player','Backend','Received','Points Loaded','Extra Bonus','Reference','Worker'],rows.map(l=>[date(l.created_at),Number(l.payment)===0?'Free Play':'Paid Load',esc(playerName(l.player_id)),gameLabel(l.game_id),money(l.payment),fmt(l.points),fmt(Number(l.points)-Number(l.payment)),esc(l.payment_reference||'—'),esc(workerName(l.created_by))]))}
+function loadTable(rows){return tbl(['Date','Type','Player','Backend','Received','Points Loaded','Extra Bonus','Reference','Worker',...(role==='worker'?['Correction window']:[])],rows.map(l=>[date(l.created_at),Number(l.payment)===0?'Free Play':'Paid Load',esc(playerName(l.player_id)),gameLabel(l.game_id),money(l.payment),fmt(l.points),fmt(Number(l.points)-Number(l.payment)),esc(l.payment_reference||'—'),esc(workerName(l.created_by)),...(role==='worker'?[l.created_by===user.id?correctionCountdownMarkup(l):'—']:[])]))}
 
 function walletHistoryRows(playerIds){
  const ids=playerIds?new Set(playerIds):null;
@@ -217,7 +217,7 @@ function playersPage(){
 
 function correctionEditor(l){
  if(role==='worker'&&l.created_by!==user.id)return '';
- return '<details><summary>Correct load '+esc(l.id.slice(0,8))+'</summary><form id="load-correction" class="stack">'+
+ return '<details><summary>Correct load '+esc(l.id.slice(0,8))+(role==='worker'?' · '+correctionCountdownMarkup(l):'')+'</summary><form id="load-correction" class="stack">'+
  '<input name="load_id" type="hidden" value="'+esc(l.id)+'">'+
  '<label class="field">Player<select name="player_id" required>'+selectedOptions(players,'Choose player',p=>p.name,l.player_id)+'</select></label>'+
  '<label class="field">Backend<select name="game_id" required>'+selectedOptions(games,'Choose backend',g=>g.name,l.game_id)+'</select></label>'+
@@ -225,7 +225,7 @@ function correctionEditor(l){
  fld('points','Corrected points loaded','number','min="0.01" step="0.01" value="'+esc(l.points)+'"')+
  '<label class="field">Notes<textarea name="note" rows="2">'+esc(l.note||'')+'</textarea></label>'+
  '<label class="field">Reason<input name="reason" type="text" required minlength="3" placeholder="Explain correction"></label>'+
- '<button class="primary">Submit Correction</button></form><p class="muted">Own loads within 15 minutes: instant correction. Later: manager approval. Manager/Owner changes are audited immediately.</p></details>';
+ '<button class="primary" '+(role==='worker'?'data-correction-button="'+esc(l.created_at)+'"':'')+'>'+(role==='worker'&&correctionSeconds(l.created_at)<=0?'Request Manager Approval':'Submit Correction')+'</button></form><p class="muted">Own loads within 15 minutes: instant correction. Later: manager approval. Manager/Owner changes are audited immediately. The server decides eligibility at submission.</p></details>';
 }
 function loadPage(){
  const show=role==='worker'?loads.filter(l=>l.created_by===user.id):loads;
@@ -253,7 +253,7 @@ function loadPage(){
 
 function cashoutPage(){
  const form=panel('Record Cash Out',(!providers.some(p=>p.cashout_configured)?'<p class="muted">No cash-out merchant is configured. Ask the Owner to configure a cash-out fee in Settings.</p>':'')+'<form id="cashout" class="stack"><label class="field">Player<select name="player_id" required>'+options(players,'Choose player',p=>p.name)+'</select></label><label class="field">Backend<select name="game_id" required>'+options(games,'Choose backend',g=>g.name)+'</select></label><label class="field">Payment method<select name="provider_id" required>'+options(providers.filter(p=>p.cashout_configured),'Choose cash-out merchant',p=>p.company+' / '+paymentMethodLabel(p.method))+'</select></label>'+fld('points','Points redeemed / credited to backend','number','min="0.01" step="0.01"')+fld('gross','Cash-out amount before fee ($)','number','min="0.01" step="0.01"')+'<label class="field">Payment reference (recommended)<input name="payment_reference" maxlength="160" placeholder="Unique merchant transaction ID"></label>'+'<label class="field">Notes<textarea name="note" rows="2" placeholder="Optional notes"></textarea></label><p class="muted">Enter the amount before fee, not the final payout. The selected merchant’s fee is calculated automatically. Fee paid by: '+esc(cashoutBearer)+' (platform rule).</p><p id="cashout-preview" class="muted" aria-live="polite">Choose a configured merchant and enter the cash-out amount.</p><button class="primary">Record Cash Out</button></form>');
- const rows=cashouts.map(x=>[
+ const rows=(role==='worker'?cashouts.filter(x=>x.created_by===user.id):cashouts).map(x=>[
  date(x.created_at),esc(playerName(x.player_id)),gameLabel(x.game_id),providerLabel(x.provider_id),
  fmt(x.points),money(x.gross_amount),money(x.net_paid),money(x.processing_fee),esc(x.fee_bearer),money(x.owner_fee),money(x.processor_debit),esc(workerName(x.created_by)),esc(x.review_status),
  esc(x.review_reason||'—')+'<p class="muted">'+esc(x.note||'')+'</p>'+
@@ -263,7 +263,7 @@ function cashoutPage(){
  const notes=manager()?panel('Cash-Out Review Notifications',tbl(['Date','Event','Ticket'],cashoutNotifications.slice(0,100).map(x=>[date(x.created_at),esc(x.kind),esc(x.cashout_id.slice(0,12))]))):'';
  const audit=manager()?panel('Cash-Out Audit History',tbl(['Date','Ticket','Action','Actor','Reason'],cashoutAudit.slice(0,100).map(x=>[date(x.created_at),esc(x.cashout_id.slice(0,12)),esc(x.action),esc(workerName(x.actor_id)),esc(x.reason)]))):'';
  return (manager()?panel('Live Backend Credits',backendTickerTable()):'')+notes+form+
- panel('Cash-Out Transactions & Review Status',tbl(['Date','Player','Backend','Method','Point Credit','Before Fee','Player Received','Processing Fee','Fee Paid By','Owner Fee','Processor Debit','Worker','Status','Notes / Action'],rows))+audit;
+ panel(role==='worker'?'My Cash-Out Transactions & Review Status':'Cash-Out Transactions & Review Status',tbl(['Date','Player','Backend','Method','Point Credit','Before Fee','Player Received','Processing Fee','Fee Paid By','Owner Fee','Processor Debit','Worker','Status','Notes / Action'],rows))+audit;
 }
 
 function backendPage(){
@@ -316,6 +316,89 @@ function myLoaderOverview(){
  const day=loaderLocalDate(new Date()),mine=r=>r.created_by===user.id&&loaderLocalDate(r.created_at)===day,ls=loads.filter(mine),cs=cashouts.filter(mine),ps=players.filter(mine);
  return panel('My Daily Performance','<p class="muted">Business date: '+esc(day)+' · '+esc(workspace.closing_timezone||'UTC')+' · Cutoff '+esc(workspace.closing_time||'11:00')+'</p><div class="grid">'+metric('My Players Added',ps.length)+metric('My Paid Loads',ls.filter(l=>Number(l.payment)>0).length)+metric('My Free Play Tickets',ls.filter(l=>Number(l.payment)===0).length)+metric('My Payments Received',money(sum(ls,l=>l.payment)))+metric('My Points Loaded',fmt(sum(ls,l=>l.points)))+metric('My Extra Bonus Points',fmt(sum(ls,l=>Number(l.points)-Number(l.payment))))+metric('My Cash Outs',cs.length)+metric('My Player Payouts',money(sum(cs,l=>l.net_paid)))+'</div>')+panel('My Recent Loads',loadTable(loads.filter(r=>r.created_by===user.id).slice(0,12)))+panel('My Recent Cash Outs',tbl(['Date','Player','Backend','Redeemed','Player Received','Status'],cashouts.filter(r=>r.created_by===user.id).slice(0,12).map(r=>[date(r.created_at),esc(playerName(r.player_id)),gameLabel(r.game_id),fmt(r.points),money(r.net_paid),esc(r.review_status)])));
 }
+
+const MY_TICKET_PAGE_SIZE=50;
+let myTicketState={scope:'',query:'',type:'all',status:'all',from:'',to:'',page:0,selected:null};
+function syncMyTicketScope(){
+ const scope=(workspace?.id||'')+':'+(user?.id||'');
+ if(myTicketState.scope!==scope)myTicketState={scope,query:'',type:'all',status:'all',from:'',to:'',page:0,selected:null};
+}
+function correctionSeconds(createdAt,now=Date.now()){
+ const t=Date.parse(createdAt);return Number.isFinite(t)?Math.max(0,Math.ceil((t+900000-now)/1000)):0;
+}
+function correctionLabel(createdAt,now=Date.now()){
+ const s=correctionSeconds(createdAt,now);return s>0?String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')+' left · Self-correct':'Manager approval required';
+}
+function correctionCountdownMarkup(l){
+ return '<span class="pill" data-correction-deadline="'+esc(l.created_at)+'" style="white-space:nowrap;color:'+(correctionSeconds(l.created_at)>0?'#86efac':'#fbbf24')+'">'+esc(correctionLabel(l.created_at))+'</span>';
+}
+function updateCorrectionCountdowns(){
+ if(role!=='worker')return;
+ for(const el of root.querySelectorAll('[data-correction-deadline]')){
+  const label=correctionLabel(el.dataset.correctionDeadline);if(el.textContent!==label)el.textContent=label;
+  el.style.color=correctionSeconds(el.dataset.correctionDeadline)>0?'#86efac':'#fbbf24';
+ }
+ for(const el of root.querySelectorAll('[data-correction-button]')){
+  if(el.disabled)continue;const label=correctionSeconds(el.dataset.correctionButton)>0?'Submit Correction':'Request Manager Approval';
+  if(el.textContent!==label)el.textContent=label;
+ }
+}
+function myTicketRecords(){
+ if(role!=='worker'||!user)return [];
+ const requests=new Map();
+ for(const r of loadCorrections){if(r.requested_by!==user.id)continue;const old=requests.get(r.load_id);if(!old||Date.parse(r.created_at)>Date.parse(old.created_at))requests.set(r.load_id,r)}
+ const mine=r=>r.created_by===user.id;
+ const rows=loads.filter(mine).map(r=>{
+  const req=requests.get(r.id),status=req?.status==='pending'?'pending':req?.status==='rejected'?'rejected':req?.status==='approved'?'approved':r.correction_reason?'corrected':'recorded';
+  return {kind:Number(r.payment)===0?'free':'paid',row:r,status};
+ }).concat(cashouts.filter(mine).map(r=>({kind:'cashout',row:r,status:r.review_status||'clear'})));
+ return rows.sort((a,b)=>Date.parse(b.row.created_at)-Date.parse(a.row.created_at)||String(b.row.id).localeCompare(String(a.row.id)));
+}
+function myTicketStatusLabel(s){return ({recorded:'Recorded',corrected:'Corrected',pending:'Correction pending',approved:'Correction approved',rejected:'Correction rejected',clear:'Recorded',review_required:'Owner review required',owner_approved:'Owner approved'})[s]||String(s||'Recorded').replace(/_/g,' ')}
+function myTicketTypeLabel(t){return t==='cashout'?'Cash Out':t==='free'?'Free Play':'Paid Load'}
+function filterMyTickets(records,state){
+ const q=state.query.trim().toLowerCase();
+ return records.filter(x=>{
+  const r=x.row,d=loaderLocalDate(r.created_at),p=providers.find(v=>v.id===r.provider_id);
+  if(state.type!=='all'&&x.kind!==state.type)return false;
+  if(state.status!=='all'&&!(state.status==='recorded'?['recorded','clear'].includes(x.status):x.status===state.status))return false;
+  if((state.from&&d<state.from)||(state.to&&d>state.to))return false;
+  return !q||[r.id,playerName(r.player_id),r.player_id,gameName(r.game_id),p?.company,p?.method,r.payment_reference,r.note].some(v=>String(v??'').toLowerCase().includes(q));
+ });
+}
+function myTicketRows(){
+ if(myTicketState.from&&myTicketState.to&&myTicketState.from>myTicketState.to)return '<p style="color:#f87171">From date must not be after To date.</p>';
+ const matches=filterMyTickets(myTicketRecords(),myTicketState),pages=Math.max(1,Math.ceil(matches.length/MY_TICKET_PAGE_SIZE));myTicketState.page=Math.min(Math.max(0,myTicketState.page),pages-1);
+ const rows=matches.slice(myTicketState.page*MY_TICKET_PAGE_SIZE,(myTicketState.page+1)*MY_TICKET_PAGE_SIZE);
+ return '<p class="muted">'+matches.length+' matching tickets · Page '+(myTicketState.page+1)+' of '+pages+'</p>'+
+ tbl(['Date','Ticket ID','Type','Player','Backend','Method','Payment / Payout','Points','Reference','Status','Correction window','Details'],rows.map(x=>{const r=x.row;return [
+ date(r.created_at),'<code title="'+esc(r.id)+'">'+esc(r.id.slice(0,8))+'</code>',myTicketTypeLabel(x.kind),esc(playerName(r.player_id)),gameLabel(r.game_id),providerLabel(r.provider_id),money(x.kind==='cashout'?r.net_paid:r.payment),fmt(r.points),esc(r.payment_reference||'—'),esc(myTicketStatusLabel(x.status)),x.kind==='cashout'?'Manager only':correctionCountdownMarkup(r),'<button type="button" class="ghost" data-my-ticket="'+esc(x.kind+':'+r.id)+'">Open</button>']}))+
+ '<div class="actions" style="margin-top:12px"><button type="button" class="ghost" data-my-ticket-page="-1" '+(myTicketState.page===0?'disabled':'')+'>Previous</button><button type="button" class="ghost" data-my-ticket-page="1" '+(myTicketState.page+1>=pages?'disabled':'')+'>Next</button></div>';
+}
+function myTicketDetail(){
+ const x=myTicketRecords().find(v=>v.kind+':'+v.row.id===myTicketState.selected);if(!x)return '';
+ const r=x.row,load=x.kind!=='cashout',details=[['Ticket ID','<code>'+esc(r.id)+'</code>'],['Type',myTicketTypeLabel(x.kind)],['Recorded at',esc(date(r.created_at))],['Business date',esc(loaderLocalDate(r.created_at))],['Player',esc(playerName(r.player_id))],['Backend',gameLabel(r.game_id)],['Payment method',providerLabel(r.provider_id)],['Payment reference',esc(r.payment_reference||'Not supplied')],['Status',esc(myTicketStatusLabel(x.status))],['Points',fmt(r.points)],...(load?[['Payment received',money(r.payment)],['Extra bonus points',fmt(Number(r.points)-Number(r.payment))]]:[['Cash-out amount before fee',money(r.gross_amount)],['Player received',money(r.net_paid)]]),['Notes',esc(r.note||'—')]];
+ return panel('Ticket Details','<button type="button" class="ghost" data-my-ticket-close>Close details</button>'+tbl(['Field','Value'],details)+(load?correctionEditor(r):'<p class="muted">Cash-out corrections must be handled by the Manager or Owner.</p>'));
+}
+function myTicketHistoryPage(){
+ if(role!=='worker')return panel('My Ticket History','Loader access required.');
+ syncMyTicketScope();
+ const option=(v,label,selected)=>'<option value="'+esc(v)+'" '+(selected===v?'selected':'')+'>'+esc(label)+'</option>';
+ return panel('My Ticket History','<p class="muted">Only tickets you submitted. Business dates follow the workspace closing cutoff. Use the filters to find any of your historical tickets.</p><div class="stack"><label class="field">Search<input type="search" data-my-ticket-filter="query" value="'+esc(myTicketState.query)+'" placeholder="Ticket ID, player, backend, merchant, reference or note"></label><label class="field">Ticket type<select data-my-ticket-filter="type">'+[['all','All types'],['paid','Paid Load'],['free','Free Play'],['cashout','Cash Out']].map(([v,l])=>option(v,l,myTicketState.type)).join('')+'</select></label><label class="field">Status<select data-my-ticket-filter="status">'+[['all','All statuses'],['recorded','Recorded'],['corrected','Corrected'],['pending','Correction pending'],['approved','Correction approved'],['rejected','Correction rejected'],['review_required','Owner review required'],['owner_approved','Owner approved']].map(([v,l])=>option(v,l,myTicketState.status)).join('')+'</select></label>'+dateRangeInputs('data-my-ticket-filter',myTicketState)+'<div id="my-ticket-results">'+myTicketRows()+'</div></div>')+'<div id="my-ticket-detail">'+myTicketDetail()+'</div>';
+}
+function refreshMyTicketResults(){const el=document.getElementById('my-ticket-results');if(el&&role==='worker'){el.innerHTML=myTicketRows();updateCorrectionCountdowns()}}
+function refreshMyTicketDetail(){const el=document.getElementById('my-ticket-detail');if(el&&role==='worker'){el.innerHTML=myTicketDetail();updateCorrectionCountdowns()}}
+function myTicketFilterChanged(e){if(role!=='worker')return;const k=e.target.dataset?.myTicketFilter;if(!['query','type','status','from','to'].includes(k))return;myTicketState[k]=e.target.value;myTicketState.page=0;refreshMyTicketResults()}
+document.addEventListener('input',e=>{if(e.target.dataset?.myTicketFilter==='query')myTicketFilterChanged(e)});
+document.addEventListener('change',e=>{if(e.target.dataset?.myTicketFilter!=='query')myTicketFilterChanged(e)});
+document.addEventListener('click',e=>{
+ if(role!=='worker'||tab!=='my-tickets')return;
+ const page=e.target.closest('[data-my-ticket-page]');if(page){myTicketState.page+=Number(page.dataset.myTicketPage);refreshMyTicketResults();return}
+ const open=e.target.closest('[data-my-ticket]'),close=e.target.closest('[data-my-ticket-close]');if(!open&&!close)return;
+ if(hasUnsavedForm()&&!confirm('Discard unsaved ticket correction?'))return;
+ myTicketState.selected=open?open.dataset.myTicket:null;refreshMyTicketDetail();if(open)document.getElementById('my-ticket-detail')?.scrollIntoView({behavior:'smooth',block:'start'});
+});
+setInterval(updateCorrectionCountdowns,1000);
 function loaderDateRange(){const today=loaderLocalDate(new Date());if(loaderFilter.preset==='day')return {from:today,to:today};if(loaderFilter.preset==='week')return {from:expenseBucket(today,'week'),to:today};if(loaderFilter.preset==='month')return {from:expenseBucket(today,'month'),to:today};return loaderFilter.preset==='custom'?{from:loaderFilter.from,to:loaderFilter.to}:{from:'',to:''}}
 function loaderFilteredRows(id){const range=loaderDateRange(),within=r=>r.created_by===id&&withinExpenseRange(loaderLocalDate(r.created_at),range);return {players:players.filter(within),loads:loads.filter(within),cashouts:cashouts.filter(within)}}
 function loaderStats(id){const x=loaderFilteredRows(id);return {players:x.players.length,loads:x.loads.length,gross:sum(x.loads,l=>l.payment),points:sum(x.loads,l=>l.points),bonus:sum(x.loads,l=>Number(l.points)-Number(l.payment)),cashouts:x.cashouts.length,paid:sum(x.cashouts,l=>l.net_paid),ownerFee:sum(x.cashouts,l=>l.owner_fee),debit:sum(x.cashouts,l=>l.processor_debit)}}
@@ -390,12 +473,13 @@ function teamPage(){if(role!=='owner')return panel('Team','Owner access required
 let queuedRefresh=false;
 const dirtyForms=new WeakSet();
 function hasUnsavedForm(){return busy||Array.from(root.querySelectorAll('form')).some(f=>dirtyForms.has(f))}
+window.addEventListener('beforeunload',e=>{if(workspace&&hasUnsavedForm()){e.preventDefault();e.returnValue=''}});
 for(const event of ['input','change'])document.addEventListener(event,e=>{const form=e.target.closest?.('form');if(form&&root.contains(form)&&form.id!=='auth')dirtyForms.add(form)},true);
 function requestLiveRefresh(){if(!workspace)return;if(hasUnsavedForm()){queuedRefresh=true;message('Live update available. Your draft has been preserved.');return}refresh({automatic:true}).catch(err=>message(err.message||String(err)))}
 async function subscribe(){if(channel)await sb.removeChannel(channel);channel=sb.channel('workspace-'+workspace.id).on('postgres_changes',{event:'*',schema:'public',table:'loads',filter:'workspace_id=eq.'+workspace.id},()=>requestLiveRefresh()).on('postgres_changes',{event:'*',schema:'public',table:'players',filter:'workspace_id=eq.'+workspace.id},()=>requestLiveRefresh()).on('postgres_changes',{event:'*',schema:'public',table:'cashouts',filter:'workspace_id=eq.'+workspace.id},()=>requestLiveRefresh()).on('postgres_changes',{event:'*',schema:'public',table:'cashout_notifications',filter:'workspace_id=eq.'+workspace.id},()=>requestLiveRefresh()).on('postgres_changes',{event:'*',schema:'public',table:'load_correction_requests',filter:'workspace_id=eq.'+workspace.id},()=>requestLiveRefresh()).on('postgres_changes',{event:'*',schema:'public',table:'closings',filter:'workspace_id=eq.'+workspace.id},()=>requestLiveRefresh()).on('postgres_changes',{event:'*',schema:'public',table:'reloads',filter:'workspace_id=eq.'+workspace.id},()=>requestLiveRefresh()).on('postgres_changes',{event:'*',schema:'public',table:'payment_reconciliations',filter:'workspace_id=eq.'+workspace.id},()=>requestLiveRefresh()).on('postgres_changes',{event:'*',schema:'public',table:'cashout_audit',filter:'workspace_id=eq.'+workspace.id},()=>requestLiveRefresh()).on('postgres_changes',{event:'*',schema:'public',table:'closing_audit',filter:'workspace_id=eq.'+workspace.id},()=>requestLiveRefresh()).subscribe()}
 function addCustomMethod(f){const input=f.elements.custom_method,chips=f.querySelector('.method-chips'),name=input.value.trim();if(!name){input.focus();return}if(name.length>80){message('Method name must be 80 characters or less.');return}const existing=[...chips.querySelectorAll('input[name="methods"]')].find(el=>paymentMethodKey(el.value)===paymentMethodKey(name));if(existing)existing.checked=true;else chips.insertAdjacentHTML('beforeend',paymentMethodChip(name,true));input.value='';input.focus()}
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.name==='custom_method'&&e.target.form){e.preventDefault();addCustomMethod(e.target.form)}});
-document.addEventListener('click',async e=>{const gameBtn=e.target.closest('[data-game-portfolio]');if(gameBtn&&role==='owner'){selectedGameId=gameBtn.dataset.gamePortfolio;tab='overview';render();return}if(e.target.closest('[data-action="back-game-overview"]')){selectedGameId=null;tab='overview';render();return}const add=e.target.closest('[data-action="add-custom-method"]');if(add){addCustomMethod(add.closest('form'));return}if(e.target.closest('[data-action="refresh"]')){if(hasUnsavedForm()&&!confirm('Discard unsaved form changes and refresh?'))return;await refresh();message('Dashboard refreshed.');return}const tabBtn=e.target.closest('[data-tab]');if(tabBtn){if(hasUnsavedForm()&&!confirm('Leave this page and discard unsaved changes?'))return;selectedGameId=null;tab=tabBtn.dataset.tab;render();if(queuedRefresh)requestLiveRefresh();return}if(e.target.closest('[data-action="signout"]')){await sb.auth.signOut();if(channel)await sb.removeChannel(channel);workspace=null;selectedGameId=null;gamePortfolioStats=[];boot()}});
+document.addEventListener('click',async e=>{const gameBtn=e.target.closest('[data-game-portfolio]');if(gameBtn&&role==='owner'){selectedGameId=gameBtn.dataset.gamePortfolio;tab='overview';render();return}if(e.target.closest('[data-action="back-game-overview"]')){selectedGameId=null;tab='overview';render();return}const add=e.target.closest('[data-action="add-custom-method"]');if(add){addCustomMethod(add.closest('form'));return}if(e.target.closest('[data-action="refresh"]')){if(hasUnsavedForm()&&!confirm('Discard unsaved form changes and refresh?'))return;await refresh();message('Dashboard refreshed.');return}const tabBtn=e.target.closest('[data-tab]');if(tabBtn){if(hasUnsavedForm()&&!confirm('Leave this page and discard unsaved changes?'))return;selectedGameId=null;tab=tabBtn.dataset.tab;render();if(queuedRefresh)requestLiveRefresh();return}if(e.target.closest('[data-action="signout"]')){if(hasUnsavedForm()&&!confirm('Sign out and discard unsaved changes?'))return;await sb.auth.signOut();if(channel)await sb.removeChannel(channel);workspace=null;selectedGameId=null;gamePortfolioStats=[];boot()}});
 let cashoutQuoteTimer=null,cashoutQuoteSequence=0;
 function scheduleCashoutQuote(form){
  const sequence=++cashoutQuoteSequence;
