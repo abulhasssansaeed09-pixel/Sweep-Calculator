@@ -91,7 +91,7 @@ async function completeSave(title,detail,update=refresh){
 const teamEmail=async login=>{const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(login.trim().toLowerCase()));return 'team-'+Array.from(new Uint8Array(hash)).map(x=>x.toString(16).padStart(2,'0')).join('')+'@login.invalid'};
 function authPage(){root.innerHTML=panel('Sign in or create owner account','<p class="muted">Owner: email and password. Team: username or email-style ID and password. Use test data during beta.</p><form id="auth" class="stack">'+fld('email','Email or username','text')+fld('password','Password','password','minlength="8"')+'<div class="actions"><button name="action" value="signin" class="primary">Sign in</button><button name="action" value="signup" class="ghost">Sign up</button></div><p id="message" class="muted"></p></form>')}
 function setupPage(){root.innerHTML=panel('Create your private workspace','<p class="muted">Business owners only. Manager and Loader accounts are created manually by the Owner.</p><form id="workspace" class="stack">'+fld('name','Business name')+'<button class="primary">Create workspace</button></form><button data-action="signout" class="ghost">Sign out</button><p id="message"></p>')}
-async function boot(){const epoch=++sessionEpoch;lastLiveRevision=null;lastLiveSync=0;const {data:{user:u},error}=await sb.auth.getUser();if(epoch!==sessionEpoch)return;if(error||!u){user=null;workspace=null;role=null;if(channel){const oldChannel=channel;channel=null;await sb.removeChannel(oldChannel)}if(epoch===sessionEpoch)authPage();return}user=u;const r=await sb.from('memberships').select('workspace_id,user_id,role,workspaces(id,name,closing_time,closing_timezone)').eq('user_id',u.id).limit(1).maybeSingle();if(epoch!==sessionEpoch)return;if(r.error){root.textContent=r.error.message;return}if(!r.data){workspace=null;role=null;setupPage();return}if(r.data.user_id!==u.id){await sb.auth.signOut();user=null;workspace=null;role=null;authPage();message('Account role mismatch. Please contact the Owner.');return}role=r.data.role;workspace=r.data.workspaces;await refresh();if(epoch===sessionEpoch)subscribe()}
+async function boot(){const epoch=++sessionEpoch;lastLiveRevision=null;lastLiveSync=0;lastUpdatedAt=null;liveSyncFailure=false;updateDashboardSyncIndicator();const {data:{user:u},error}=await sb.auth.getUser();if(epoch!==sessionEpoch)return;if(error||!u){user=null;workspace=null;role=null;if(channel){const oldChannel=channel;channel=null;await sb.removeChannel(oldChannel)}if(epoch===sessionEpoch)authPage();return}user=u;const r=await sb.from('memberships').select('workspace_id,user_id,role,workspaces(id,name,closing_time,closing_timezone)').eq('user_id',u.id).limit(1).maybeSingle();if(epoch!==sessionEpoch)return;if(r.error){root.textContent=r.error.message;return}if(!r.data){workspace=null;role=null;setupPage();return}if(r.data.user_id!==u.id){await sb.auth.signOut();user=null;workspace=null;role=null;authPage();message('Account role mismatch. Please contact the Owner.');return}role=r.data.role;workspace=r.data.workspaces;await refresh();if(epoch===sessionEpoch)subscribe()}
 
 async function fetchWorkspaceRows(name,order,wid=workspace.id){
  const table=name==='cashouts'?'cashouts_visible':['games','providers','loads','load_correction_audit','cashout_audit'].includes(name)?name+'_role_view':name;
@@ -108,22 +108,63 @@ async function fetchWorkspaceRows(name,order,wid=workspace.id){
  return {data:records,error:null};
 }
 
-let refreshInFlight=null,sessionEpoch=0,mutationEpoch=0,lastLiveRevision=null,lastLiveSync=0;
+let refreshInFlight=null,sessionEpoch=0,mutationEpoch=0,lastLiveRevision=null,lastLiveSync=0,lastUpdatedAt=null,liveSyncFailure=false;
+// Header-only connection status. A successful full snapshot, not a heartbeat,
+// advances lastUpdatedAt. No timer below invokes render() or fetches dashboard data.
+function dashboardSyncStatus({hidden=false,online=true,syncing=false,failed=false,updatedAt=null}){
+ if(hidden)return {kind:'paused',label:'Paused / Offline',reason:'Tab hidden — sync resumes when visible'};
+ if(!online)return {kind:'paused',label:'Paused / Offline',reason:'Network offline'};
+ if(syncing)return {kind:'syncing',label:'Syncing',reason:'Checking for dashboard updates'};
+ if(failed)return {kind:'paused',label:'Paused / Offline',reason:'Sync failed — retrying automatically'};
+ if(updatedAt===null)return {kind:'syncing',label:'Syncing',reason:'Waiting for first successful sync'};
+ return {kind:'live',label:'Live',reason:'Dashboard sync healthy (Realtime or polling)'};
+}
+function dashboardUpdatedLabel(updatedAt,now=Date.now()){
+ if(updatedAt===null)return 'Not updated yet';
+ const s=Math.max(0,Math.floor((now-updatedAt)/1000));
+ if(s<5)return 'Updated just now';
+ if(s<60)return 'Updated '+s+'s ago';
+ if(s<3600)return 'Updated '+Math.floor(s/60)+'m ago';
+ if(s<86400)return 'Updated '+Math.floor(s/3600)+'h ago';
+ return 'Updated '+Math.floor(s/86400)+'d ago';
+}
+function currentDashboardSyncStatus(){
+ return dashboardSyncStatus({hidden:document.hidden,online:navigator.onLine!==false,syncing:!!refreshInFlight||revisionCheckBusy,failed:liveSyncFailure,updatedAt:lastUpdatedAt});
+}
+function dashboardSyncMarkup(){
+ if(!manager())return '';
+ const s=currentDashboardSyncStatus();
+ return '<div class="dashboard-sync" id="dashboard-sync"><span id="dashboard-sync-badge" class="dashboard-sync-badge" data-state="'+s.kind+'" role="status" aria-live="polite" title="'+esc(s.reason)+'"><span class="dashboard-sync-dot" aria-hidden="true"></span><span id="dashboard-sync-label">'+esc(s.label)+'</span></span><span id="dashboard-sync-time" class="dashboard-sync-time" title="'+esc(lastUpdatedAt===null?'No successful dashboard sync yet':new Date(lastUpdatedAt).toLocaleString())+'">'+esc(dashboardUpdatedLabel(lastUpdatedAt))+'</span><span id="dashboard-sync-note" class="dashboard-sync-note">'+esc(s.kind==='paused'?(document.hidden?'Tab hidden':navigator.onLine===false?'Network offline':'Sync failed · retrying'):'')+'</span></div>';
+}
+function updateDashboardSyncIndicator(){
+ if(!manager()||!workspace)return;
+ const badge=document.getElementById('dashboard-sync-badge'),label=document.getElementById('dashboard-sync-label'),time=document.getElementById('dashboard-sync-time'),note=document.getElementById('dashboard-sync-note');
+ if(!badge||!label||!time||!note)return;
+ const s=currentDashboardSyncStatus(),age=dashboardUpdatedLabel(lastUpdatedAt);
+ const reason=s.kind==='paused'?(document.hidden?'Tab hidden':navigator.onLine===false?'Network offline':'Sync failed · retrying'):'';
+ if(badge.dataset.state!==s.kind)badge.dataset.state=s.kind;
+ if(label.textContent!==s.label)label.textContent=s.label;
+ if(badge.title!==s.reason)badge.title=s.reason;
+ if(time.textContent!==age)time.textContent=age;
+ const exact=lastUpdatedAt===null?'No successful dashboard sync yet':new Date(lastUpdatedAt).toLocaleString();
+ if(time.title!==exact)time.title=exact;
+ if(note.textContent!==reason)note.textContent=reason;
+}
 function refreshError(title,detail,automatic){
- const msg=title+': '+detail;
- if(root.querySelector('.cloud-content')){message(msg);return false}
+ const msg=title+': '+detail;liveSyncFailure=true;updateDashboardSyncIndicator();
+ if(root.querySelector('.cloud-content')){if(!automatic||!manager())message(msg);return false}
  if(!automatic)root.innerHTML=panel(title,esc(detail));return false;
 }
 async function refresh({automatic=false,preserve=false}={}){
  if(!workspace||!user)return false;
- if(automatic&&(busy||document.hidden)){queuedRefresh=true;return false}
+ if(automatic&&(busy||document.hidden||navigator.onLine===false)){queuedRefresh=true;updateDashboardSyncIndicator();return false}
  if(refreshInFlight){
   if(automatic){queuedRefresh=true;return false}
   try{await refreshInFlight}catch{}
   return refresh({automatic,preserve});
  }
- const task=refreshSnapshot({automatic,preserve});refreshInFlight=task;
- try{return await task}finally{if(refreshInFlight===task)refreshInFlight=null;if(queuedRefresh)requestLiveRefresh()}
+ const task=refreshSnapshot({automatic,preserve});refreshInFlight=task;updateDashboardSyncIndicator();
+ try{return await task}finally{if(refreshInFlight===task)refreshInFlight=null;updateDashboardSyncIndicator();if(queuedRefresh)requestLiveRefresh()}
 }
 async function refreshSnapshot({automatic,preserve}){
  const wid=workspace.id,uid=user.id,scopeRole=role,epoch=sessionEpoch,mutation=mutationEpoch;
@@ -160,7 +201,7 @@ const selected=specs.filter(([name])=>(name!=='platform_cashout_rules'||role==='
   reportSummaries={day:reports[0]?.data||[],week:reports[1]?.data||[],month:reports[2]?.data||[]};
   const bonusRow=reports[3]?.data?.[0]||{};extraBonusOverview={points:Number(bonusRow.total_extra_bonus_points||0),cost:Number(bonusRow.total_extra_bonus_cost||0)};
   gamePortfolioStats=reports[4]?.data||[];if(!owner())selectedGameId=null;
-  render({live:automatic||preserve});lastLiveRevision=marker.data;lastLiveSync=Date.now();return true;
+  render({live:automatic||preserve});lastLiveRevision=marker.data;lastLiveSync=Date.now();lastUpdatedAt=lastLiveSync;liveSyncFailure=false;updateDashboardSyncIndicator();return true;
  }catch(err){if(current())return refreshError('Dashboard sync failed',err.message||String(err),automatic);return false}
 }
 
@@ -169,7 +210,7 @@ function render({live=false}={}){syncMultiScope();if(!canOpenTab(tab)){tab='over
 const visible=navigation.filter(([id])=>canOpenTab(id)&&!(role==='manager'&&['load','cashout'].includes(id)));
 const nav='<nav class="cloud-nav">'+visible.map(([id,label])=>'<button type="button" data-tab="'+id+'" class="'+(tab===id?'active':'')+'">'+label+'</button>').join('')+'</nav>';
 const pages={overview:overviewPage,players:playersPage,load:loadPage,cashout:cashoutPage,'my-tickets':myTicketHistoryPage,shifts:loaderShiftsPage,notifications:operationsNotificationsPage,checklist:dailyClosingChecklistPage,corrections:correctionMonitoringPage,backend:backendPage,payments:paymentsPage,reloads:reloadsPage,reports:reportsPage,'business-pages':businessPagesPage,'business-health':businessHealthPage,'balance-alerts':balanceAlertsPage,'merchant-portfolio':merchantPortfolioPage,liabilities:liabilitiesPage,activity:masterActivityPage,permissions:ownerPermissionsPage,recovery:backupRecoveryPage,expenses:expensesPage,settings:settingsPage,team:teamPage};
-const markup='<div class="row"><div><b>'+esc(workspace.name)+'</b> <span class="pill">'+esc(role)+'</span></div><div class="actions"><button data-action="refresh" class="ghost">Refresh</button><button data-action="signout" class="ghost">Sign out</button></div></div>'+nav+'<div class="cloud-content">'+pages[tab]()+(owner()&&['backend','payments'].includes(tab)?expensePeriodPanel():'')+'</div><p class="muted" id="message" style="margin:16px 0">Cloud data · '+(manager()?'Owner/Manager view':'Worker view')+' · Test transactions only</p>';if(live&&root.querySelector('.cloud-content'))patchLiveDashboard(markup);else root.innerHTML=markup;decorateLogoSelects();updateCorrectionCountdowns();applyPermissionControls()}
+const markup='<div class="row"><div><b>'+esc(workspace.name)+'</b> <span class="pill">'+esc(role)+'</span></div><div class="actions dashboard-top-actions">'+dashboardSyncMarkup()+'<button data-action="refresh" class="ghost">Refresh</button><button data-action="signout" class="ghost">Sign out</button></div></div>'+nav+'<div class="cloud-content">'+pages[tab]()+(owner()&&['backend','payments'].includes(tab)?expensePeriodPanel():'')+'</div><p class="muted" id="message" style="margin:16px 0">Cloud data · '+(manager()?'Owner/Manager view':'Worker view')+' · Test transactions only</p>';if(live&&root.querySelector('.cloud-content'))patchLiveDashboard(markup);else root.innerHTML=markup;decorateLogoSelects();updateCorrectionCountdowns();applyPermissionControls()}
 // Incremental DOM reconciliation: match business records by stable IDs, not row position.
 const LIVE_ID_FIELDS=['player_id','load_id','cashout_id','closing_id','reconciliation_id','expense_id','request_id','correction_id','shift_id','worker_id','user_id','member_id','team_id','target_user_id','game_id','provider_id','page_id','role','company','methods','decision'];
 function liveFormIdentity(f){
@@ -931,9 +972,9 @@ const dirtyForms=new WeakSet();
 function hasUnsavedForm(){return busy||Array.from(root.querySelectorAll('form')).some(f=>dirtyForms.has(f))}
 window.addEventListener('beforeunload',e=>{if(workspace&&hasUnsavedForm()){e.preventDefault();e.returnValue=''}});
 for(const event of ['input','change'])document.addEventListener(event,e=>{const form=e.target.closest?.('form');if(form&&root.contains(form)&&form.id!=='auth')dirtyForms.add(form)},true);
-function requestLiveRefresh(){if(!workspace||!user)return;queuedRefresh=true;if(document.hidden||liveSyncTimer!==null)return;liveSyncTimer=setTimeout(runQueuedLiveRefresh,busy||refreshInFlight?750:180)}
+function requestLiveRefresh(){if(!workspace||!user)return;queuedRefresh=true;if(document.hidden||navigator.onLine===false||liveSyncTimer!==null)return;liveSyncTimer=setTimeout(runQueuedLiveRefresh,busy||refreshInFlight?750:180)}
 let liveSyncTimer=null,revisionCheckBusy=false;
-async function runQueuedLiveRefresh(){liveSyncTimer=null;if(!workspace||!user||document.hidden)return;if(busy||refreshInFlight){requestLiveRefresh();return}queuedRefresh=false;await refresh({automatic:true});if(queuedRefresh)requestLiveRefresh()}
+async function runQueuedLiveRefresh(){liveSyncTimer=null;if(!workspace||!user||document.hidden||navigator.onLine===false)return;if(busy||refreshInFlight){requestLiveRefresh();return}queuedRefresh=false;await refresh({automatic:true});if(queuedRefresh)requestLiveRefresh()}
 async function subscribe(){const wid=workspace?.id,uid=user?.id;if(!wid||!uid)return;if(channel)await sb.removeChannel(channel);if(workspace?.id!==wid||user?.id!==uid)return;channel=sb.channel('workspace-'+wid).on('postgres_changes',{event:'*',schema:'public',table:'loads',filter:'workspace_id=eq.'+workspace.id},()=>requestLiveRefresh()).on('postgres_changes',{event:'*',schema:'public',table:'players',filter:'workspace_id=eq.'+workspace.id},()=>requestLiveRefresh()).on('postgres_changes',{event:'*',schema:'public',table:'cashouts',filter:'workspace_id=eq.'+workspace.id},()=>requestLiveRefresh()).on('postgres_changes',{event:'*',schema:'public',table:'cashout_notifications',filter:'workspace_id=eq.'+workspace.id},()=>requestLiveRefresh()).on('postgres_changes',{event:'*',schema:'public',table:'load_correction_requests',filter:'workspace_id=eq.'+workspace.id},()=>requestLiveRefresh()).on('postgres_changes',{event:'*',schema:'public',table:'closings',filter:'workspace_id=eq.'+workspace.id},()=>requestLiveRefresh()).on('postgres_changes',{event:'*',schema:'public',table:'reloads',filter:'workspace_id=eq.'+workspace.id},()=>requestLiveRefresh()).on('postgres_changes',{event:'*',schema:'public',table:'payment_reconciliations',filter:'workspace_id=eq.'+workspace.id},()=>requestLiveRefresh()).on('postgres_changes',{event:'*',schema:'public',table:'cashout_audit',filter:'workspace_id=eq.'+workspace.id},()=>requestLiveRefresh()).on('postgres_changes',{event:'*',schema:'public',table:'closing_audit',filter:'workspace_id=eq.'+workspace.id},()=>requestLiveRefresh()).subscribe(status=>{if(status==='SUBSCRIBED'&&workspace?.id===wid&&user?.id===uid)requestLiveRefresh()})}
 function addCustomMethod(f){const input=f.elements.custom_method,chips=f.querySelector('.method-chips'),name=input.value.trim();if(!name){input.focus();return}if(name.length>80){message('Method name must be 80 characters or less.');return}const existing=[...chips.querySelectorAll('input[name="methods"]')].find(el=>paymentMethodKey(el.value)===paymentMethodKey(name));if(existing)existing.checked=true;else chips.insertAdjacentHTML('beforeend',paymentMethodChip(name,true));input.value='';input.focus()}
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.name==='custom_method'&&e.target.form){e.preventDefault();addCustomMethod(e.target.form)}});
@@ -1062,15 +1103,19 @@ document.addEventListener('click',async e=>{
 // Realtime events prompt immediate sync; a 10-second opaque revision check covers missed events
 // and changes on restricted/non-published tables. Reconcile periodically even if the marker is unchanged.
 async function checkLiveRevision(){
- if(document.hidden||!workspace||!user||busy||refreshInFlight||revisionCheckBusy)return;
- const wid=workspace.id,uid=user.id,epoch=sessionEpoch;revisionCheckBusy=true;
+ if(document.hidden||navigator.onLine===false||!workspace||!user||busy||refreshInFlight||revisionCheckBusy)return;
+ const wid=workspace.id,uid=user.id,epoch=sessionEpoch;revisionCheckBusy=true;updateDashboardSyncIndicator();
  try{const r=await sb.rpc('workspace_live_revision',{p_workspace:wid});
   if(document.hidden||workspace?.id!==wid||user?.id!==uid||epoch!==sessionEpoch)return;
-  if(r.error||r.data!==lastLiveRevision||Date.now()-lastLiveSync>=60000)requestLiveRefresh();
- }catch{requestLiveRefresh()}finally{revisionCheckBusy=false}
+  if(r.error){liveSyncFailure=true;requestLiveRefresh()}else if(liveSyncFailure||r.data!==lastLiveRevision||Date.now()-lastLiveSync>=60000)requestLiveRefresh();
+ }catch{if(workspace?.id===wid&&user?.id===uid&&epoch===sessionEpoch){liveSyncFailure=true;requestLiveRefresh()}}finally{revisionCheckBusy=false;updateDashboardSyncIndicator()}
 }
 setInterval(checkLiveRevision,10000);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(liveSyncTimer!==null){clearTimeout(liveSyncTimer);liveSyncTimer=null}}else requestLiveRefresh()});
-window.addEventListener('online',requestLiveRefresh);
+function cancelQueuedLiveTimer(){if(liveSyncTimer!==null){clearTimeout(liveSyncTimer);liveSyncTimer=null}}
+function resumeVisibleLiveSync(){updateDashboardSyncIndicator();if(document.hidden||navigator.onLine===false||!workspace||!user)return;cancelQueuedLiveTimer();queuedRefresh=true;runQueuedLiveRefresh()}
+document.addEventListener('visibilitychange',()=>{updateDashboardSyncIndicator();if(document.hidden)cancelQueuedLiveTimer();else resumeVisibleLiveSync()});
+window.addEventListener('offline',()=>{cancelQueuedLiveTimer();updateDashboardSyncIndicator()});
+window.addEventListener('online',resumeVisibleLiveSync);
+setInterval(()=>{if(!document.hidden)updateDashboardSyncIndicator()},1000);
 sb.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT')boot()});
 boot();
