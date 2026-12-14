@@ -210,23 +210,34 @@ function playerActivityStatus(joined,last,now=Date.now()){
 }
 const playerStatusStyles={New:['#93c5fd','#1d4ed833'],Inactive:['#fcd34d','#a1620733'],Dead:['#fca5a5','#b91c1c33'],Active:['#86efac','#15803d33']};
 function playerStatusInfo(p,now=Date.now()){
- if(!p)return {status:'',joined:null,last:null};
+ if(!p)return {status:'',joined:null,last:null,loadType:null,streak:0,deposits:0};
  const d=playerActivityDates.get(p.id),joined=d?.joined_date||p.created_at,last=d?.last_played_date||null;
- return {status:playerActivityStatus(joined,last,now),joined,last};
+ return {status:playerActivityStatus(joined,last,now),joined,last,loadType:d?.last_load_type||null,streak:Number(d?.consecutive_freeplay_count||0),deposits:Number(d?.lifetime_deposit_count||0)};
+}
+function playerStatusPill(label,style,title=''){
+ return '<span class="pill" title="'+esc(title)+'" style="color:'+style[0]+';background:'+style[1]+';font-weight:700;white-space:nowrap">'+esc(label)+'</span>';
+}
+function playerStatusContents(p,now=Date.now()){
+ const {status,joined,last,loadType,streak,deposits}=playerStatusInfo(p,now);
+ const newFP=status==='New'&&loadType==='freeplay'&&deposits===0;
+ const title='Joined: '+(joined?date(joined):'Unknown')+' · Last recorded Load: '+(last?date(last):'None');
+ const parts=[];
+ if(playerStatusStyles[status])parts.push(playerStatusPill(newFP?'New • NEW FP':status,playerStatusStyles[status],title+(newFP?' · Freeplay only; no paid deposits':'')));
+ if(loadType==='deposit')parts.push(playerStatusPill('Last: Deposit',playerStatusStyles.Active,'Latest recorded Load was a paid deposit'));
+ if(loadType==='freeplay'&&!newFP)parts.push(playerStatusPill('Last: Freeplay',playerStatusStyles.Inactive,'Latest recorded Load was Free Play'));
+ if(streak>0&&loadType==='freeplay')parts.push(playerStatusPill('FP x'+streak,streak>=3?playerStatusStyles.Inactive:['#cbd5e1','#64748b33'],'Consecutive Free Play tickets since last paid deposit: '+streak));
+ return parts.join(' ');
 }
 function playerStatusBadge(p){
  if(!p)return '';
- const {status,joined,last}=playerStatusInfo(p),style=playerStatusStyles[status],title='Joined: '+(joined?date(joined):'Unknown')+' · Last recorded Load: '+(last?date(last):'None');
- return ' <span data-player-status="'+esc(p.id)+'" class="pill" title="'+esc(title)+'" '+(!style?'hidden style="display:none"':'style="color:'+style[0]+';background:'+style[1]+';font-weight:700"')+'>'+esc(status)+'</span>';
+ return ' <span data-player-status="'+esc(p.id)+'">'+playerStatusContents(p)+'</span>';
 }
 function updatePlayerStatusBadges(){
  if(!workspace)return;
  const now=Date.now(),byId=new Map(players.map(p=>[p.id,p]));
  for(const el of root.querySelectorAll('[data-player-status]')){
   const p=byId.get(el.dataset.playerStatus);if(!p)continue;
-  const {status}=playerStatusInfo(p,now),style=playerStatusStyles[status];
-  el.textContent=status;el.hidden=!style;el.style.display=style?'':'none';
-  if(style){el.style.color=style[0];el.style.background=style[1];el.style.fontWeight='700'}
+  const html=playerStatusContents(p,now);if(el.innerHTML!==html)el.innerHTML=html;
  }
 }
 setInterval(updatePlayerStatusBadges,60000);
@@ -249,7 +260,7 @@ function playersPage(){
  syncMultiScope();const walletHeaders=walletColumnNames();
  const summary=tbl(walletHeaders,walletSummaryRows(walletFilteredPlayers()));
  return '<div'+(role==='manager'?'':' class="two"')+'>'+(role==='manager'?'':panel('Create Player','<form id="player" class="stack">'+pageField('Create player',true)+fld('name','Player name / ID')+'<button class="primary">Save Player</button></form>'))+
- panel('Player Wallets',walletPageFilter()+'<label class="field">Search player / unique ID<input id="wallet-search" type="search" value="'+esc(walletFilter.query)+'" placeholder="Type a name or full ID" autocomplete="off"></label><p id="wallet-match-count" class="muted">'+walletFilteredPlayers().length+' matching players</p><p class="muted">Activity labels use the latest recorded Load or Free Play, not actual game telemetry. For players with no Load, inactivity is measured from joining. Regular is a separate historical paid-load label.</p><p class="muted">Extra Bonus (Total) = all bonus points added across this player’s Load transactions. The player ID is shortened for display; searching by full ID still works.</p><div id="wallet-results">'+summary+'</div>')+'</div>'+
+ panel('Player Wallets',walletPageFilter()+'<label class="field">Search player / unique ID<input id="wallet-search" type="search" value="'+esc(walletFilter.query)+'" placeholder="Type a name or full ID" autocomplete="off"></label><p id="wallet-match-count" class="muted">'+walletFilteredPlayers().length+' matching players</p><p class="muted">Activity labels use the latest recorded Load or Free Play, not actual game telemetry. For players with no Load, inactivity is measured from joining. Regular is a separate historical paid-load label. NEW FP means a new player with Free Play only and no paid deposit. FP xN counts consecutive Free Play tickets since the last deposit.</p><p class="muted">Extra Bonus (Total) = all bonus points added across this player’s Load transactions. The player ID is shortened for display; searching by full ID still works.</p><div id="wallet-results">'+summary+'</div>')+'</div>'+
  panel('Complete Wallet History','<div id="wallet-history">'+tbl(['Date','Player','Type','Backend','Method','Paid/Received','Points','Extra Bonus','Status','Note','Worker'],walletHistoryRows(walletHistoryPlayerIds(),multiContext.enabled?walletFilter.page:'') )+'</div>');
 }
 
