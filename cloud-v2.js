@@ -140,15 +140,18 @@ const selected=specs.filter(([name])=>(name!=='platform_cashout_rules'||role==='
    Promise.all(selected.map(([name,order])=>fetchWorkspaceRows(name,order,wid))),
    sb.rpc('workspace_multipage_context',{w:wid}),rpc('workspace_my_permissions'),
    rpc('workspace_player_wallet_totals'),rpc('workspace_cashout_fee_bearer'),
+   sb.from('memberships').select('workspace_id,user_id,role,workspaces(id,name,closing_time,closing_timezone)').eq('workspace_id',wid).eq('user_id',uid).maybeSingle(),
    manager()?Promise.all([rpc('workspace_loader_performance'),rpc('backend_live_ticker'),rpc('workspace_operations_context')]):Promise.resolve([]),
    owner()?Promise.all([rpc('workspace_report_summary_v2',{p_bucket:'day'}),rpc('workspace_report_summary_v2',{p_bucket:'week'}),rpc('workspace_report_summary_v2',{p_bucket:'month'}),rpc('workspace_extra_bonus_overview'),rpc('workspace_game_portfolio')]):Promise.resolve([])
   ];
-  const [responses,multiResult,permissionResult,walletTotalsResponse,policy,ops,reports]=await Promise.all(requests);
+  const [responses,multiResult,permissionResult,walletTotalsResponse,policy,membershipResult,ops,reports]=await Promise.all(requests);
   if(!current())return false;
-  const failure=[...responses,multiResult,permissionResult,walletTotalsResponse,policy,...ops,...reports].find(x=>x.error);
+  const failure=[...responses,multiResult,permissionResult,walletTotalsResponse,policy,membershipResult,...ops,...reports].find(x=>x.error);
   if(failure)return refreshError('Dashboard sync failed',failure.error.message,automatic);
   // Do not commit a background snapshot during a local mutation. A fresh sync follows.
   if(automatic&&(busy||mutation!==mutationEpoch||document.hidden)){queuedRefresh=true;return false}
+  if(!membershipResult.data||membershipResult.data.role!==scopeRole){setTimeout(boot,0);return false}
+  if(membershipResult.data.workspaces?.id===wid)workspace=membershipResult.data.workspaces;
   const map=Object.fromEntries(selected.map(([name],i)=>[name,responses[i].data||[]]));
   businessPages=map.business_pages||[];pageTransfers=map.business_page_transfers||[];pageAccessModes=map.business_page_access_modes||[];pageAssignments=map.business_page_assignments||[];ownerThresholds=map.backend_alert_thresholds||[];rolePermissions=map.workspace_role_permissions||[];activityLog=map.workspace_activity_log||[];loaderShifts=map.loader_shifts||[];cashoutReceipts=new Map((map.cashout_receipts||[]).map(x=>[x.id,x]));cashoutAudit=map.cashout_audit||[];closingAudit=map.closing_audit||[];loadCorrections=map.load_correction_requests||[];loadAudit=map.load_correction_audit||[];reconciliations=map.payment_reconciliations||[];teamAccounts=map.team_accounts||[];players=map.players||[];playerActivityDates=new Map((map.player_activity_dates||[]).map(x=>[x.id,x]));games=map.games||[];providers=map.providers||[];companyLogos=new Map((map.provider_company_logos||[]).map(p=>[p.company_key,p.logo_data]));loads=map.loads||[];reloads=map.reloads||[];closings=map.closings||[];expenses=map.expenses||[];members=map.memberships||[];cashouts=map.cashouts||[];cashoutNotifications=map.cashout_notifications||[];cashoutRules=map.platform_cashout_rules||[];
   multiContext=multiResult.data||{enabled:false};myPermissions=permissionResult.data||{};
@@ -157,8 +160,7 @@ const selected=specs.filter(([name])=>(name!=='platform_cashout_rules'||role==='
   reportSummaries={day:reports[0]?.data||[],week:reports[1]?.data||[],month:reports[2]?.data||[]};
   const bonusRow=reports[3]?.data?.[0]||{};extraBonusOverview={points:Number(bonusRow.total_extra_bonus_points||0),cost:Number(bonusRow.total_extra_bonus_cost||0)};
   gamePortfolioStats=reports[4]?.data||[];if(!owner())selectedGameId=null;
-  lastLiveRevision=marker.data;lastLiveSync=Date.now();
-  render({live:automatic||preserve});return true;
+  render({live:automatic||preserve});lastLiveRevision=marker.data;lastLiveSync=Date.now();return true;
  }catch(err){if(current())return refreshError('Dashboard sync failed',err.message||String(err),automatic);return false}
 }
 
@@ -208,12 +210,23 @@ function protectedLiveForm(form){
  return dirtyForms.has(form)||form.contains(document.activeElement)||[...form.querySelectorAll('input[type="file"]')].some(x=>x.files?.length);
 }
 function syncDraftResourceChoices(oldForm,newForm){
- // Preserve the draft, except that an archived selected resource cannot remain selectable.
- for(const name of ['game_id','provider_id']){
-  const current=oldForm.querySelector('select[name="'+name+'"]'),next=newForm.querySelector('select[name="'+name+'"]');
-  if(!current||!next)continue;
+ // Preserve all other inputs and file attachments. Only invalidate a selection that no longer exists.
+ for(const name of ['game_id','provider_id','page_id','player_id']){
+  const current=oldForm.querySelector('select[name="'+name+'"]'),source=newForm.querySelector('select[name="'+name+'"]');
+  if(!current||!source)continue;
+  let next=source;
+  if(name==='player_id'&&multiContext.enabled&&['load','cashout'].includes(oldForm.id)){
+   next=document.createElement('select');const page=oldForm.querySelector('select[name="page_id"]')?.value;
+   next.innerHTML=options(players.filter(p=>page&&p.page_id===page),'Choose player',p=>p.name);
+  }
   const value=current.value,available=[...next.options].some(o=>o.value===value),sig=s=>JSON.stringify([...s.options].map(o=>[o.value,o.textContent,o.disabled]));
-  if(sig(current)!==sig(next)){current.innerHTML=next.innerHTML;current.value=available?value:'';if(value&&!available){dirtyForms.add(oldForm);message('A selected backend or processor is no longer available. Choose an active one; your other inputs are preserved.')}}
+  if(sig(current)!==sig(next)){
+   current.innerHTML=next.innerHTML;current.value=available?value:'';
+   if(value&&!available){
+    dirtyForms.add(oldForm);message('A selected backend, processor, Page or player is no longer available. Choose an available option; your other inputs are preserved.');
+    if(oldForm.id==='cashout'&&name==='provider_id')scheduleCashoutQuote(oldForm);
+   }
+  }
  }
 }
 function patchLiveAttributes(oldNode,newNode){
