@@ -327,7 +327,7 @@ function appendSafeReceiptImage(el,bytes,base64){
  const mime=safeReceiptImageType(bytes);if(!mime)return false;
  const image=document.createElement('img');image.alt='Payment receipt preview';image.style.maxWidth='100%';image.style.maxHeight='480px';image.style.objectFit='contain';image.src='data:'+mime+';base64,'+base64;image.addEventListener('error',()=>{image.remove();const p=document.createElement('p');p.textContent='Image preview unavailable. The original file can be downloaded.';el.appendChild(p)});el.appendChild(image);return true;
 }
-document.addEventListener('invalid',e=>{if(e.target.form?.id==='cashout'&&e.target.name==='cashout_receipt'){const el=e.target.form.querySelector('[data-cashout-receipt-preview]');if(el)el.textContent='Please attach a payment receipt before submitting the Cash-Out ticket.'}},true);
+document.addEventListener('invalid',e=>{if(e.target.form?.id==='cashout'&&e.target.name==='cashout_receipt'){const el=e.target.form.querySelector('[data-cashout-receipt-preview]');if(el)el.textContent=e.target.files?.length?e.target.validationMessage:'Please attach a payment receipt before submitting the Cash-Out ticket.'}},true);
 document.addEventListener('change',async e=>{
  const input=e.target;if(input.form?.id!=='cashout'||input.name!=='cashout_receipt')return;
  const file=input.files?.[0],el=input.form.querySelector('[data-cashout-receipt-preview]');if(!el)return;el.textContent='';input.setCustomValidity('');
