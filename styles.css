@@ -91,3 +91,16 @@
 .player-contact-detail-line{display:grid;gap:3px;margin-top:7px;font-size:11px;white-space:normal}
 .player-contact-detail-line span{color:#aab9d5}
 .player-contact-detail-line strong{font-weight:500;overflow-wrap:anywhere;user-select:text}
+
+
+/* Owner-controlled Create Player fields. */
+.player-contact-entry:empty{display:none}
+.player-field-setting{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid #344565;border-radius:9px;background:#17243e;color:#eaf2ff;font-size:13px;cursor:pointer}
+.player-field-setting>span:first-child{display:grid;gap:4px;flex:1}
+.player-field-setting small{font-size:11px;color:#aab9d5;font-weight:400}
+.player-field-setting input[type="checkbox"]{position:absolute;right:12px;width:36px;height:22px;opacity:0;margin:0;cursor:pointer}
+.player-field-switch{width:36px;height:20px;flex:none;border-radius:20px;background:#354560;border:1px solid #546584;position:relative;pointer-events:none}
+.player-field-switch:after{content:"";position:absolute;left:3px;top:3px;width:12px;height:12px;border-radius:50%;background:#aab9d5;transition:transform .15s}
+.player-field-setting input:checked+.player-field-switch{background:#295d4c;border-color:#54a880}
+.player-field-setting input:checked+.player-field-switch:after{transform:translateX(16px);background:#c7f8df}
+.player-field-setting input:focus-visible+.player-field-switch{outline:2px solid #9fb4ff;outline-offset:3px}
