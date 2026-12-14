@@ -15,3 +15,16 @@
 .cloud-content .grid{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media(max-width:900px){.cloud-content .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:650px){.cloud-content .grid,.cloud-content .two{grid-template-columns:1fr}.cloud-nav{flex-wrap:nowrap;overflow-x:auto}.cloud-nav button{white-space:nowrap}}
+
+
+/* Cloud connection status: reserved space prevents status/timestamp changes moving controls. */
+.dashboard-top-actions{align-items:center;flex-wrap:wrap;justify-content:flex-end;margin-top:0}
+.dashboard-sync{display:grid;grid-template-columns:124px 115px;grid-template-rows:24px 15px;align-items:center;column-gap:8px;flex:none;width:247px;font-size:11px;line-height:1.2}
+.dashboard-sync-badge{display:inline-flex;align-items:center;gap:6px;justify-content:center;width:124px;height:24px;border-radius:50px;border:1px solid #334565;background:#263d51;color:#a3dec6;font-weight:650;white-space:nowrap}
+.dashboard-sync-dot{width:7px;height:7px;flex:none;border-radius:50%;background:currentColor}
+.dashboard-sync-badge[data-state="live"]{color:#86efac;background:#17392f;border-color:#28523d}
+.dashboard-sync-badge[data-state="syncing"]{color:#fcd34d;background:#3a301c;border-color:#695229}
+.dashboard-sync-badge[data-state="paused"]{color:#fca5a5;background:#3c252b;border-color:#6b3741}
+.dashboard-sync-time{color:#aab9d5;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dashboard-sync-note{grid-column:1/-1;color:#fca5a5;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:650px){#cloud>.row{flex-wrap:wrap;align-items:center}.dashboard-top-actions{justify-content:flex-start;max-width:100%}.dashboard-sync{flex-basis:247px}}
