@@ -1,6 +1,7 @@
 // Shared, local-only floating calculator. No financial records or network writes.
 const OPS={'+':'+','-':'−','*':'×','/':'÷'};
 const MAX_ENTRY_DIGITS=15,MAX_TOKENS=120;
+const QUICK_BONUSES=[10,20,50];
 function calcNumber(n){
  if(!Number.isFinite(n))throw Error('Number out of range');
  const rounded=Number(n.toPrecision(15));
@@ -41,12 +42,13 @@ export function createCalculatorEngine(){
   if(tokens.length>=MAX_TOKENS){fail(Error('Expression too long'));return}
   tokens.push(entry,key);waiting=true;
  }
+ function remember(label,result){history.unshift({expression:label,result});history=history.slice(0,5)}
  function equals(){
   if(error||waiting||finished)return;
   const parts=[...tokens,entry];
   try{
    const result=calculate(parts),label=expressionText(parts)+' =';
-   if(tokens.length){history.unshift({expression:label,result});history=history.slice(0,5)}
+   if(tokens.length)remember(label,result)
    expression=label;entry=result;tokens=[];waiting=false;finished=true;
   }catch(err){fail(err)}
  }
@@ -59,6 +61,19 @@ export function createCalculatorEngine(){
    if(op==='+'||op==='-')n*=Number(calculate(tokens.slice(0,-1)));
    entry=calcNumber(n);finished=false;expression='';
   }catch(err){fail(err)}
+ }
+ // A quick bonus is a standalone calculation on the displayed value,
+ // not an operation on the entire unfinished expression.
+ function bonus(percent){
+  if(!QUICK_BONUSES.includes(percent))return;
+  const base=Number(entry);
+  if(error||!Number.isFinite(base)){reset();return}
+  const label=calcNumber(base)+' + '+percent+'%';
+  try{
+   const result=calcNumber(base+base*(percent/100));
+   reset();entry=result;expression=label;finished=true;
+   remember(label,result);
+  }catch{reset()}
  }
  function sign(){
   if(error)return;
@@ -78,6 +93,7 @@ export function createCalculatorEngine(){
   else if(Object.hasOwn(OPS,key))operator(key);
   else if(key==='=')equals();
   else if(key==='%')percent();
+  else if(/^bonus:(10|20|50)$/.test(key))bonus(Number(key.slice(6)));
   else if(key==='sign')sign();
   else if(key==='backspace')backspace();
   else if(key==='AC')reset();
@@ -131,6 +147,7 @@ export function mountFloatingCalculator(){
   const keys=[['AC','AC','utility','All clear'],['C','C','utility','Clear entry'],['backspace','⌫','utility','Backspace'],['/','÷','operator','Divide'],['7','7','','7'],['8','8','','8'],['9','9','','9'],['*','×','operator','Multiply'],['4','4','','4'],['5','5','','5'],['6','6','','6'],['-','−','operator','Subtract'],['1','1','','1'],['2','2','','2'],['3','3','','3'],['+','+','operator','Add'],['sign','+/−','utility','Toggle sign'],['0','0','','0'],['.','.','','Decimal point'],['%','%','utility','Percent'],['=','=','equals','Equals']];
   popup.innerHTML='<div class="calc-header" data-calc-drag><strong id="floating-calculator-title">Calculator</strong><button type="button" class="calc-close" data-calc-close aria-label="Close calculator">×</button></div>'+
    '<div class="calc-screen"><div class="calc-expression" data-calc-expression>0</div><div class="calc-value" data-calc-value aria-live="polite">0</div><div class="calc-error-text" data-calc-error role="status"></div></div>'+
+   '<div class="calc-quick-bonuses" role="group" aria-label="Quick bonus amounts">'+QUICK_BONUSES.map(p=>'<button type="button" data-calc-bonus="'+p+'" aria-label="Add '+p+' percent bonus">+'+p+'%</button>').join('')+'</div>'+
    '<div class="calc-keypad">'+keys.map(([key,label,cls,aria])=>'<button type="button" class="calc-key '+cls+'" data-calc-key="'+key+'" aria-label="'+aria+'">'+label+'</button>').join('')+'</div>'+
    '<div class="calc-footer"><button type="button" data-calc-copy>Copy result</button><button type="button" data-calc-history-toggle aria-expanded="false" aria-controls="floating-calculator-history">History</button></div>'+
    '<div class="calc-feedback" data-calc-feedback role="status" aria-live="polite"></div><div id="floating-calculator-history" data-calc-history hidden><div data-calc-history-list></div></div>';
@@ -141,6 +158,7 @@ export function mountFloatingCalculator(){
    if(b.hasAttribute('data-calc-copy')){copy();return}
    if(b.hasAttribute('data-calc-history-toggle')){historyOpen=!historyOpen;render();position();return}
    if(b.hasAttribute('data-calc-recall')){engine.recall(Number(b.dataset.calcRecall));render();return}
+   if(b.hasAttribute('data-calc-bonus')){engine.press('bonus:'+b.dataset.calcBonus);render();return}
    if(b.hasAttribute('data-calc-key')){engine.press(b.dataset.calcKey);render()}
   });
   const handle=popup.querySelector('[data-calc-drag]');
