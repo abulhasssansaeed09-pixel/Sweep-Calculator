@@ -1,0 +1,1 @@
+alter policy cashout_receipts_manager_read on public.cashout_receipts using(auth.uid() is not null and public.team_access_active(workspace_id) and public.is_workspace_manager(workspace_id) and exists(select 1 from public.cashouts_visible c where c.id=cashout_receipts.id and c.workspace_id=cashout_receipts.workspace_id));
