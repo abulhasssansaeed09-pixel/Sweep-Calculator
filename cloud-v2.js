@@ -919,5 +919,17 @@ setInterval(async()=>{if(role!=='owner'||!workspace||tab!=='overview'||hasUnsave
 setInterval(()=>{if(manager()&&workspace&&['shifts','notifications','checklist','corrections'].includes(tab)&&!hasUnsavedForm())requestLiveRefresh()},60000);
 setInterval(async()=>{if(!workspace||!user||owner()||busy)return;const wid=workspace.id,uid=user.id;try{const r=await sb.rpc('workspace_my_permissions',{p_workspace:wid});if(r.error||workspace?.id!==wid||user?.id!==uid||owner()||busy)return;myPermissions=r.data||{};applyPermissionControls()}catch{}},60000);
 setInterval(()=>{if(owner()&&workspace&&['business-health','balance-alerts','merchant-portfolio','liabilities','activity','permissions'].includes(tab)&&!hasUnsavedForm())requestLiveRefresh()},60000);
+// Check only archive metadata; never subscribe to raw private fee fields.
+let resourceArchiveCheckBusy=false;
+setInterval(async()=>{
+ if(resourceArchiveCheckBusy||!workspace||!user||hasUnsavedForm())return;
+ const wid=workspace.id,uid=user.id;resourceArchiveCheckBusy=true;
+ try{
+  const [a,b]=await Promise.all([sb.from('games_role_view').select('id,deleted_at').eq('workspace_id',wid).not('deleted_at','is',null).order('id').limit(1000),sb.from('providers_role_view').select('id,deleted_at').eq('workspace_id',wid).not('deleted_at','is',null).order('id').limit(1000)]);
+  if(a.error||b.error||workspace?.id!==wid||user?.id!==uid||hasUnsavedForm())return;
+  const signature=rows=>rows.filter(x=>x.deleted_at).map(x=>x.id+':'+x.deleted_at).sort().join('|');
+  if(signature(a.data||[])!==signature(games)||signature(b.data||[])!==signature(providers))requestLiveRefresh();
+ }catch{}finally{resourceArchiveCheckBusy=false}
+},60000);
 sb.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT')boot()});
 boot();
