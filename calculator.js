@@ -3,7 +3,7 @@ const OPS={'+':'+','-':'−','*':'×','/':'÷'};
 const MAX_ENTRY_DIGITS=15,MAX_TOKENS=120;
 function calcNumber(n){
  if(!Number.isFinite(n))throw Error('Number out of range');
- const rounded=Number(n.toPrecision(14));
+ const rounded=Number(n.toPrecision(15));
  return Object.is(rounded,-0)?'0':String(rounded);
 }
 function calculate(tokens){
@@ -163,7 +163,10 @@ export function mountFloatingCalculator(){
    if(epoch===copyEpoch&&opened)showFeedback('Copied '+s.value);
   }catch{
    if(epoch!==copyEpoch||!opened)return;
-   // Old browsers/denied Clipboard API: select the result for a manual copy.
+   // A permission-denied Clipboard API may still allow a local selection copy.
+   const focus=document.activeElement,field=document.createElement('textarea');field.value=s.value;field.readOnly=true;field.style.cssText='position:fixed;left:0;top:0;width:1px;height:1px;opacity:0';popup.append(field);field.focus({preventScroll:true});field.select();let copied=false;
+   try{copied=!!document.execCommand?.('copy')}catch{}finally{field.remove();if(focus?.isConnected)focus.focus({preventScroll:true})}
+   if(copied){showFeedback('Copied '+s.value);return}
    const sel=window.getSelection();if(sel){const range=document.createRange();range.selectNodeContents(popup.querySelector('[data-calc-value]'));sel.removeAllRanges();sel.addRange(range)}
    showFeedback('Copy unavailable. Use Ctrl+C / Cmd+C.');
   }
