@@ -1,5 +1,5 @@
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.95.3';
-import {mountFloatingCalculator} from './calculator.js?v=20261214-floating-calculator';
+import {mountFloatingCalculator} from './calculator.js?v=20261214-quick-bonus';
 const sb=createClient('https://gkrlbwxetdmoqrxdbeok.supabase.co','sb_publishable_eVFpo2WzzfXFJhFJM8YAlQ_SVs_QUZJ');
 const root=document.getElementById('cloud'), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));
 const money=n=>'$'+Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),fmt=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2}),date=s=>s?new Date(s).toLocaleString():'—';
