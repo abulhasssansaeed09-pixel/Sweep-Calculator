@@ -15,6 +15,7 @@ const ownerTabs=['reloads','reports','expenses','settings','team','business-heal
 let ownerThresholds=[],rolePermissions=[],activityLog=[],myPermissions={};
 const managerTabs=['backend','payments','shifts','notifications','checklist','corrections'];
 let multiContext={enabled:false},businessPages=[],pageTransfers=[],pageAccessModes=[],pageAssignments=[];
+let playerActivityDates=new Map();
 let loaderShifts=[],operationsContext=null;
 const canOpenTab=id=>(id!=='business-pages'||(owner()&&multiContext.enabled))&&(id!=='my-tickets'||role==='worker')&&(!ownerTabs.includes(id)||owner())&&(!managerTabs.includes(id)||manager());
 const playerName=id=>players.find(x=>x.id===id)?.name||'Unknown';
@@ -93,7 +94,7 @@ async function boot(){const {data:{user:u},error}=await sb.auth.getUser();if(err
 
 async function fetchWorkspaceRows(name,order){
  const table=name==='cashouts'?'cashouts_visible':['games','providers','loads','load_correction_audit','cashout_audit'].includes(name)?name+'_role_view':name;
- const full=['business_page_transfers','players','loads','cashouts','expenses','load_correction_requests','loader_shifts','closings','payment_reconciliations','load_correction_audit','cashout_audit','workspace_activity_log'].includes(name);
+ const full=['player_activity_dates','business_page_transfers','players','loads','cashouts','expenses','load_correction_requests','loader_shifts','closings','payment_reconciliations','load_correction_audit','cashout_audit','workspace_activity_log'].includes(name);
  if(!full)return sb.from(table).select('*').eq('workspace_id',workspace.id).order(order,{ascending:false}).limit(1000);
  let records=[],start=0;
  while(true){
@@ -107,12 +108,12 @@ async function fetchWorkspaceRows(name,order){
 }
 
 function refreshError(title,detail,automatic){if(automatic&&hasUnsavedForm()){queuedRefresh=true;message('Live refresh failed; your draft is safe. '+detail);return}root.innerHTML=panel(title,esc(detail))}
-async function refresh({automatic=false}={}){if(!workspace)return;if(automatic&&hasUnsavedForm()){queuedRefresh=true;message('Live update available. Finish or discard your draft, then refresh.');return}const refreshWorkspace=workspace.id;const specs=[['business_pages','created_at'],['business_page_transfers','created_at'],['business_page_access_modes','worker_id'],['business_page_assignments','page_id'],['backend_alert_thresholds','updated_at'],['workspace_role_permissions','updated_at'],['workspace_activity_log','created_at'],['loader_shifts','started_at'],['cashout_audit','created_at'],['closing_audit','created_at'],['load_correction_requests','created_at'],['load_correction_audit','created_at'],['payment_reconciliations','created_at'],['team_accounts','created_at'],['platform_cashout_rules','workspace_id'],['cashout_notifications','created_at'],['cashouts','created_at'],['players','created_at'],['games','created_at'],['providers','created_at'],['provider_company_logos','company_key'],['loads','created_at'],['reloads','created_at'],['closings','created_at'],['expenses','created_at'],['memberships','created_at']];
+async function refresh({automatic=false}={}){if(!workspace)return;if(automatic&&hasUnsavedForm()){queuedRefresh=true;message('Live update available. Finish or discard your draft, then refresh.');return}const refreshWorkspace=workspace.id;const specs=[['player_activity_dates','joined_date'],['business_pages','created_at'],['business_page_transfers','created_at'],['business_page_access_modes','worker_id'],['business_page_assignments','page_id'],['backend_alert_thresholds','updated_at'],['workspace_role_permissions','updated_at'],['workspace_activity_log','created_at'],['loader_shifts','started_at'],['cashout_audit','created_at'],['closing_audit','created_at'],['load_correction_requests','created_at'],['load_correction_audit','created_at'],['payment_reconciliations','created_at'],['team_accounts','created_at'],['platform_cashout_rules','workspace_id'],['cashout_notifications','created_at'],['cashouts','created_at'],['players','created_at'],['games','created_at'],['providers','created_at'],['provider_company_logos','company_key'],['loads','created_at'],['reloads','created_at'],['closings','created_at'],['expenses','created_at'],['memberships','created_at']];
 const selected=specs.filter(([name])=>(name!=='platform_cashout_rules'||role==='owner')&&(name!=='team_accounts'||role==='owner')&&(!['reloads','expenses','backend_alert_thresholds','workspace_role_permissions','workspace_activity_log','business_page_transfers','business_page_access_modes','business_page_assignments'].includes(name)||owner())&&(manager()||!['loader_shifts','reloads','closings','expenses','memberships','cashout_notifications','platform_cashout_rules','payment_reconciliations','load_correction_audit','closing_audit','cashout_audit'].includes(name)));
 const responses=await Promise.all(selected.map(([name,order])=>fetchWorkspaceRows(name,order)));
 const failure=responses.find(x=>x.error);if(failure){return refreshError('Database error',failure.error.message,automatic)}
 const map=Object.fromEntries(selected.map(([name],i)=>[name,responses[i].data||[]]));
-businessPages=map.business_pages||[];pageTransfers=map.business_page_transfers||[];pageAccessModes=map.business_page_access_modes||[];pageAssignments=map.business_page_assignments||[];ownerThresholds=map.backend_alert_thresholds||[];rolePermissions=map.workspace_role_permissions||[];activityLog=map.workspace_activity_log||[];loaderShifts=map.loader_shifts||[];cashoutAudit=map.cashout_audit||[];closingAudit=map.closing_audit||[];loadCorrections=map.load_correction_requests||[];loadAudit=map.load_correction_audit||[];reconciliations=map.payment_reconciliations||[];teamAccounts=map.team_accounts||[];players=map.players||[];games=map.games||[];providers=map.providers||[];companyLogos=new Map((map.provider_company_logos||[]).map(p=>[p.company_key,p.logo_data]));loads=map.loads||[];reloads=map.reloads||[];closings=map.closings||[];expenses=map.expenses||[];members=map.memberships||[];cashouts=map.cashouts||[];cashoutNotifications=map.cashout_notifications||[];cashoutRules=map.platform_cashout_rules||[];
+businessPages=map.business_pages||[];pageTransfers=map.business_page_transfers||[];pageAccessModes=map.business_page_access_modes||[];pageAssignments=map.business_page_assignments||[];ownerThresholds=map.backend_alert_thresholds||[];rolePermissions=map.workspace_role_permissions||[];activityLog=map.workspace_activity_log||[];loaderShifts=map.loader_shifts||[];cashoutAudit=map.cashout_audit||[];closingAudit=map.closing_audit||[];loadCorrections=map.load_correction_requests||[];loadAudit=map.load_correction_audit||[];reconciliations=map.payment_reconciliations||[];teamAccounts=map.team_accounts||[];players=map.players||[];playerActivityDates=new Map((map.player_activity_dates||[]).map(x=>[x.id,x]));games=map.games||[];providers=map.providers||[];companyLogos=new Map((map.provider_company_logos||[]).map(p=>[p.company_key,p.logo_data]));loads=map.loads||[];reloads=map.reloads||[];closings=map.closings||[];expenses=map.expenses||[];members=map.memberships||[];cashouts=map.cashouts||[];cashoutNotifications=map.cashout_notifications||[];cashoutRules=map.platform_cashout_rules||[];
 const multiResult=await sb.rpc('workspace_multipage_context',{w:workspace.id});if(multiResult.error)return refreshError('Page entitlement error',multiResult.error.message,automatic);multiContext=multiResult.data||{enabled:false};
 const permissionResult=await sb.rpc('workspace_my_permissions',{p_workspace:workspace.id});if(permissionResult.error)return refreshError('Permissions error',permissionResult.error.message,automatic);myPermissions=permissionResult.data||{};
 const walletTotalsResponse=await sb.rpc('workspace_player_wallet_totals',{p_workspace:workspace.id});
@@ -174,7 +175,7 @@ function gamePlayerPortfolioRows(gameId){
  const map=new Map(),overall=new Map();function row(id){if(!map.has(id))map.set(id,{id,deposits:0,points:0,bonus:0,loads:0,cashouts:0,gross:0,net:0,returned:0});return map.get(id)}
  for(const l of loads){const paid=Number(l.payment)>0;if(paid)overall.set(l.player_id,(overall.get(l.player_id)||0)+1);if(l.game_id!==gameId)continue;const r=row(l.player_id);r.deposits+=Number(l.payment||0);r.points+=Number(l.points||0);r.bonus+=Math.max(0,Number(l.points||0)-Number(l.payment||0));r.loads+=paid?1:0}
  for(const c of cashouts){if(c.game_id!==gameId)continue;const r=row(c.player_id);r.cashouts++;r.gross+=Number(c.gross_amount||0);r.net+=Number(c.net_paid||0);r.returned+=Number(c.points||0)}
- return [...map.values()].sort((a,b)=>b.deposits-a.deposits||playerName(a.id).localeCompare(playerName(b.id))).map(r=>[esc(playerName(r.id)),r.loads>5?gameTag('Regular on game','#86efac'):(overall.get(r.id)||0)>5?gameTag('Regular on platform','#86efac'):(r.loads===0?'No paid load':'Non-regular'),fmt(r.loads),money(r.deposits),fmt(r.points),fmt(r.bonus),fmt(r.cashouts),money(r.gross),money(r.net),fmt(r.returned)]);
+ return [...map.values()].sort((a,b)=>b.deposits-a.deposits||playerName(a.id).localeCompare(playerName(b.id))).map(r=>[esc(playerName(r.id))+playerStatusBadge(players.find(p=>p.id===r.id)),r.loads>5?gameTag('Regular on game','#86efac'):(overall.get(r.id)||0)>5?gameTag('Regular on platform','#86efac'):(r.loads===0?'No paid load':'Non-regular'),fmt(r.loads),money(r.deposits),fmt(r.points),fmt(r.bonus),fmt(r.cashouts),money(r.gross),money(r.net),fmt(r.returned)]);
 }
 function gamePortfolioPage(g){
  const live=backendTicker.find(t=>t.game_id===g.game_id);
@@ -197,10 +198,42 @@ function walletHistoryRows(playerIds,page='',range=null){
  ].sort((a,b)=>b.at.localeCompare(a.at));
  return items.map(x=>[date(x.at),esc(playerName(x.pid))+(multiContext.enabled?' · '+esc(businessPageName(x.page)):''),esc(x.kind),gameLabel(x.backend),providerLabel(x.provider),money(x.amount),fmt(x.points),x.bonus===null?'—':fmt(x.bonus),esc(x.status),esc(x.note),esc(workerName(x.worker))])
 }
+const PLAYER_DAY_MS=86400000;
+function playerActivityStatus(joined,last,now=Date.now()){
+ const j=Date.parse(joined),l=last?Date.parse(last):NaN;
+ if(!Number.isFinite(j))return '';
+ const age=Math.max(0,(now-j)/PLAYER_DAY_MS),hasPlay=Number.isFinite(l),idle=Math.max(0,(now-(hasPlay?l:j))/PLAYER_DAY_MS);
+ if(idle>=14)return 'Dead';
+ if(idle>=7)return 'Inactive';
+ if(age<=3)return 'New';
+ return hasPlay?'Active':'';
+}
+const playerStatusStyles={New:['#93c5fd','#1d4ed833'],Inactive:['#fcd34d','#a1620733'],Dead:['#fca5a5','#b91c1c33'],Active:['#86efac','#15803d33']};
+function playerStatusInfo(p,now=Date.now()){
+ if(!p)return {status:'',joined:null,last:null};
+ const d=playerActivityDates.get(p.id),joined=d?.joined_date||p.created_at,last=d?.last_played_date||null;
+ return {status:playerActivityStatus(joined,last,now),joined,last};
+}
+function playerStatusBadge(p){
+ if(!p)return '';
+ const {status,joined,last}=playerStatusInfo(p),style=playerStatusStyles[status],title='Joined: '+(joined?date(joined):'Unknown')+' · Last recorded Load: '+(last?date(last):'None');
+ return ' <span data-player-status="'+esc(p.id)+'" class="pill" title="'+esc(title)+'" '+(!style?'hidden style="display:none"':'style="color:'+style[0]+';background:'+style[1]+';font-weight:700"')+'>'+esc(status)+'</span>';
+}
+function updatePlayerStatusBadges(){
+ if(!workspace)return;
+ const now=Date.now(),byId=new Map(players.map(p=>[p.id,p]));
+ for(const el of root.querySelectorAll('[data-player-status]')){
+  const p=byId.get(el.dataset.playerStatus);if(!p)continue;
+  const {status}=playerStatusInfo(p,now),style=playerStatusStyles[status];
+  el.textContent=status;el.hidden=!style;el.style.display=style?'':'none';
+  if(style){el.style.color=style[0];el.style.background=style[1];el.style.fontWeight='700'}
+ }
+}
+setInterval(updatePlayerStatusBadges,60000);
 function walletSummaryRows(collection){
  return collection.map(p=>{
  const ls=loads.filter(l=>l.player_id===p.id),cs=cashouts.filter(x=>x.player_id===p.id);
- const newBadge=Date.now()-new Date(p.created_at).getTime()<48*3600000?' <span class="pill">New</span>':'';
+ const newBadge=playerStatusBadge(p);
  return [
    esc(p.name)+newBadge+(multiContext.enabled?' · '+esc(businessPageName(p.page_id)):'')+(role==='owner'&&ls.filter(l=>Number(l.payment)>0).length>5?' <span class="pill" style="color:#86efac">Regular</span>':''),
    '<strong>'+fmt(walletBonusTotals.get(p.id)||0)+' pts</strong>',
@@ -216,7 +249,7 @@ function playersPage(){
  syncMultiScope();const walletHeaders=walletColumnNames();
  const summary=tbl(walletHeaders,walletSummaryRows(walletFilteredPlayers()));
  return '<div'+(role==='manager'?'':' class="two"')+'>'+(role==='manager'?'':panel('Create Player','<form id="player" class="stack">'+pageField('Create player',true)+fld('name','Player name / ID')+'<button class="primary">Save Player</button></form>'))+
- panel('Player Wallets',walletPageFilter()+'<label class="field">Search player / unique ID<input id="wallet-search" type="search" value="'+esc(walletFilter.query)+'" placeholder="Type a name or full ID" autocomplete="off"></label><p id="wallet-match-count" class="muted">'+walletFilteredPlayers().length+' matching players</p><p class="muted">Extra Bonus (Total) = all bonus points added across this player’s Load transactions. The player ID is shortened for display; searching by full ID still works.</p><div id="wallet-results">'+summary+'</div>')+'</div>'+
+ panel('Player Wallets',walletPageFilter()+'<label class="field">Search player / unique ID<input id="wallet-search" type="search" value="'+esc(walletFilter.query)+'" placeholder="Type a name or full ID" autocomplete="off"></label><p id="wallet-match-count" class="muted">'+walletFilteredPlayers().length+' matching players</p><p class="muted">Activity labels use the latest recorded Load or Free Play, not actual game telemetry. For players with no Load, inactivity is measured from joining. Regular is a separate historical paid-load label.</p><p class="muted">Extra Bonus (Total) = all bonus points added across this player’s Load transactions. The player ID is shortened for display; searching by full ID still works.</p><div id="wallet-results">'+summary+'</div>')+'</div>'+
  panel('Complete Wallet History','<div id="wallet-history">'+tbl(['Date','Player','Type','Backend','Method','Paid/Received','Points','Extra Bonus','Status','Note','Worker'],walletHistoryRows(walletHistoryPlayerIds(),multiContext.enabled?walletFilter.page:'') )+'</div>');
 }
 
@@ -449,7 +482,7 @@ function pageProfileContent(){
  const buckets=[...new Set([...s.ls,...s.cs].map(x=>expenseBucket(loaderLocalDate(x.created_at),pageProfile.bucket)).concat(s.es.map(x=>expenseBucket(x.expense_date,pageProfile.bucket))))].sort().reverse();
  const bucketRange=d=>({from:pageProfile.from&&pageProfile.from>d?pageProfile.from:d,to:pageProfile.to&&pageProfile.to<bucketEnd(d,pageProfile.bucket)?pageProfile.to:bucketEnd(d,pageProfile.bucket)});
  return panel(p.name+' · Page Portfolio','<div class="grid">'+labels.map(([k,v])=>metric(k,v)).join('')+'</div><p class="muted">Player counts reflect current assignment. Transaction attribution reflects the Page at recording time. Profit is estimated contribution before shared expenses and shared backend purchases; Free Play and paid-load bonus are shown separately, not double-counted.</p>')+
- panel('Page Players (current assignment)',tbl(['Player','ID','Page receipts (selected period)','Page payouts (selected period)'],s.ps.map(p=>[esc(p.name),esc(p.id),money(sum(s.ls.filter(l=>l.player_id===p.id),l=>l.payment)),money(sum(s.cs.filter(x=>x.player_id===p.id),x=>x.net_paid))])))+
+ panel('Page Players (current assignment)',tbl(['Player','ID','Page receipts (selected period)','Page payouts (selected period)'],s.ps.map(p=>[esc(p.name)+playerStatusBadge(p),esc(p.id),money(sum(s.ls.filter(l=>l.player_id===p.id),l=>l.payment)),money(sum(s.cs.filter(x=>x.player_id===p.id),x=>x.net_paid))])))+
  panel('Backend points movement',tbl(['Backend','Loaded','Redeemed','Net points used'],games.map(g=>{const l=sum(s.ls.filter(x=>x.game_id===g.id),x=>x.points),r=sum(s.cs.filter(x=>x.game_id===g.id),x=>x.points);return [gameLabel(g.id),fmt(l),fmt(r),fmt(l-r)]})))+
  panel('Page Transaction History',tbl(['Date','Player','Type','Backend','Method','Paid/Received','Points','Extra Bonus','Status','Note','Worker'],walletHistoryRows(null,p.id,pageProfile)))+
  panel('Page Expenses',tbl(['Date','Expense','Amount','Status'],s.es.map(e=>[esc(e.expense_date),esc(e.description),money(e.amount),esc(e.payment_status)])))+
