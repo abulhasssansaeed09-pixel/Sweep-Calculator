@@ -64,3 +64,10 @@
 .calc-history-row strong{flex:none;max-width:50%;overflow:hidden;text-overflow:ellipsis}
 .calc-empty{font-size:11px;color:#aab9d5;margin:5px 0}
 @media(max-height:560px){.floating-calculator .calc-key{height:30px}.floating-calculator{padding:9px}}
+
+
+/* Quick bonus shortcuts — one compact row, independent of the four-column keypad. */
+.calc-quick-bonuses{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0 0 8px}
+.floating-calculator .calc-quick-bonuses button{min-width:0;height:30px;padding:3px 4px;background:#17392f;border-color:#32634e;color:#a3e8c1;font-size:12px;font-weight:700;white-space:nowrap}
+.floating-calculator .calc-quick-bonuses button:hover{background:#225440;border-color:#58a77a}
+@media(max-height:560px){.floating-calculator .calc-quick-bonuses button{height:27px}.calc-quick-bonuses{margin-bottom:6px}}
